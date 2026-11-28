@@ -8,6 +8,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY src ./src
+COPY openapi.yaml ./
 
 ENV NODE_ENV=production
 EXPOSE 8080
