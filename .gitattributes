@@ -1,0 +1,4 @@
+# Однакові кінці рядків (LF) у репозиторії і в контейнерах
+* text=auto eol=lf
+*.png binary
+*.jpg binary
