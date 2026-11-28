@@ -1,0 +1,15 @@
+# залежності
+node_modules/
+
+# секрети — ніколи не комітимо
+.env
+.env.*
+!.env.sample
+
+# логи та службові файли
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
