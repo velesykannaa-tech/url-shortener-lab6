@@ -1,0 +1,463 @@
+openapi: 3.0.3
+
+info:
+  title: URL Shortener API
+  version: 1.0.0
+  description: |
+    Сервіс скорочення посилань (лабораторна робота №6).
+
+    * **REST API** для керування посиланнями розташоване під префіксом `/api`.
+    * **Перехід** за коротким посиланням — `GET /{code}` у корені сервера, щоб коротка
+      адреса була саме короткою (`http://localhost:8080/aB3xK9q`).
+    * Документація — `/api-docs`, перевірка стану — `/health`. Ці слова, а також `api`,
+      зарезервовані й не можуть бути коротким кодом.
+
+    Усі помилки повертаються в однаковому форматі `Error`.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8080
+    description: Локальний запуск через docker compose
+
+# API публічне: автентифікація свідомо не використовується (див. звіт)
+security: []
+
+tags:
+  - name: links
+    description: Керування короткими посиланнями
+  - name: redirect
+    description: Перехід за коротким посиланням
+  - name: system
+    description: Службові операції
+
+paths:
+  /api/links:
+    post:
+      tags: [links]
+      operationId: createLink
+      summary: Створити коротке посилання
+      description: |
+        Створює коротке посилання для `url`. Якщо `alias` не передано, код генерує сервер
+        (7 символів `A-Z a-z 0-9`).
+
+        **Повторне скорочення.** Якщо `alias` не передано, а для цієї ж адреси вже є
+        згенероване сервером посилання, нове не створюється — повертається наявне з кодом
+        `200`. Якщо `alias` передано, завжди створюється окреме посилання (`201`)
+        або повертається `409`, якщо alias зайнятий.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkCreate'
+            examples:
+              generated:
+                summary: Код генерує сервер
+                value:
+                  url: https://expressjs.com/en/guide/routing.html
+              custom:
+                summary: Власний alias
+                value:
+                  url: https://www.postgresql.org/docs/current/
+                  alias: pg-docs
+      responses:
+        '201':
+          description: Посилання створено
+          headers:
+            Location:
+              description: Адреса створеного ресурсу в API
+              schema:
+                type: string
+                example: /api/links/aB3xK9q
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '200':
+          description: Для цієї адреси вже існує згенероване посилання — повернуто його
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/AliasTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+    get:
+      tags: [links]
+      operationId: listLinks
+      summary: Отримати перелік посилань
+      description: Посилання впорядковані від найновішого. Підтримується пагінація.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Сторінка переліку посилань
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LinkList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/links/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+
+    get:
+      tags: [links]
+      operationId: getLink
+      summary: Отримати інформацію про посилання
+      description: Не збільшує лічильник переходів.
+      responses:
+        '200':
+          description: Інформація про посилання
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags: [links]
+      operationId: updateLink
+      summary: Змінити оригінальну адресу
+      description: |
+        Змінює лише цільову адресу `url`. Код, лічильник і дата створення залишаються
+        незмінними; `updatedAt` оновлюється.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkUpdate'
+            example:
+              url: https://expressjs.com/en/5x/api.html
+      responses:
+        '200':
+          description: Посилання оновлено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+    delete:
+      tags: [links]
+      operationId: deleteLink
+      summary: Видалити коротке посилання
+      responses:
+        '204':
+          description: Посилання видалено
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+
+    get:
+      tags: [redirect]
+      operationId: followLink
+      summary: Перейти за коротким посиланням
+      description: |
+        Перенаправляє на оригінальну адресу і збільшує лічильник переходів на 1.
+
+        Використовується `302 Found` разом із `Cache-Control: no-store`: браузер не
+        запам'ятовує перенаправлення, тож кожен перехід доходить до сервера і
+        враховується, а цільову адресу можна змінити.
+
+        > У Swagger UI браузер сам виконує перенаправлення на сторонній сайт, і
+        > запит може завершитися помилкою CORS — сам перехід при цьому зараховано.
+        > Код `302` видно у виконанні згенерованої команди `curl`.
+      responses:
+        '302':
+          description: Перенаправлення на оригінальну адресу
+          headers:
+            Location:
+              description: Оригінальна адреса
+              schema:
+                type: string
+                format: uri
+                example: https://expressjs.com/en/guide/routing.html
+            Cache-Control:
+              description: Забороняє кешувати перенаправлення
+              schema:
+                type: string
+                example: private, no-store
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Перевірити стан сервера і бази даних
+      responses:
+        '200':
+          description: Сервер і база працюють
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+                database: up
+        '503':
+          description: База даних недоступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: error
+                database: down
+
+components:
+  parameters:
+    Code:
+      name: code
+      in: path
+      required: true
+      description: Короткий код посилання (з урахуванням регістру)
+      schema:
+        type: string
+        example: aB3xK9q
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Кількість посилань на сторінці
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Скільки посилань пропустити від початку
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+
+  schemas:
+    Url:
+      type: string
+      format: uri
+      maxLength: 2048
+      description: |
+        Абсолютна адреса зі схемою `http` або `https` і доменом. Не допускаються
+        логін/пароль в адресі та посилання на сам сервіс скорочення.
+      example: https://expressjs.com/en/guide/routing.html
+
+    Alias:
+      type: string
+      minLength: 3
+      maxLength: 30
+      pattern: '^[A-Za-z0-9_-]{3,30}$'
+      description: |
+        Власний короткий код: латинські літери, цифри, `_` і `-`, від 3 до 30 символів.
+        Зарезервовані (без урахування регістру): `api`, `api-docs`, `health`, `docs`.
+      example: pg-docs
+
+    LinkCreate:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          $ref: '#/components/schemas/Url'
+        alias:
+          $ref: '#/components/schemas/Alias'
+
+    LinkUpdate:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          $ref: '#/components/schemas/Url'
+
+    Link:
+      type: object
+      required: [code, url, shortUrl, isCustom, clicks, createdAt, updatedAt]
+      properties:
+        code:
+          type: string
+          description: Короткий код
+          example: aB3xK9q
+        url:
+          $ref: '#/components/schemas/Url'
+        shortUrl:
+          type: string
+          format: uri
+          readOnly: true
+          description: Повна коротка адреса
+          example: http://localhost:8080/aB3xK9q
+        isCustom:
+          type: boolean
+          readOnly: true
+          description: '`true`, якщо код задав користувач (alias)'
+          example: false
+        clicks:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+          description: Кількість переходів
+          example: 0
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+          example: '2026-11-29T10:15:30.000Z'
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+          example: '2026-11-29T10:15:30.000Z'
+
+    LinkList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        total:
+          type: integer
+          minimum: 0
+          description: Загальна кількість посилань
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        offset:
+          type: integer
+          example: 0
+
+    Health:
+      type: object
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+        database:
+          type: string
+          enum: [up, down]
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, code, message]
+          properties:
+            status:
+              type: integer
+              description: HTTP-код стану (дублюється для зручності клієнта)
+              example: 400
+            code:
+              type: string
+              description: Машиночитний код помилки
+              enum:
+                - VALIDATION_ERROR
+                - INVALID_JSON
+                - UNSUPPORTED_MEDIA_TYPE
+                - NOT_FOUND
+                - ALIAS_TAKEN
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              description: Опис помилки для людини
+              example: Запит містить некоректні дані
+            details:
+              type: array
+              description: Перелік проблем у конкретних полях (лише для VALIDATION_ERROR)
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field:
+                    type: string
+                    example: url
+                  message:
+                    type: string
+                    example: Дозволені лише схеми http і https
+
+  responses:
+    BadRequest:
+      description: Некоректні дані запиту або тіло не є коректним JSON
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validation:
+              summary: Некоректна адреса
+              value:
+                error:
+                  status: 400
+                  code: VALIDATION_ERROR
+                  message: Запит містить некоректні дані
+                  details:
+                    - field: url
+                      message: Дозволені лише схеми http і https
+            invalidJson:
+              summary: Тіло не є коректним JSON
+              value:
+                error:
+                  status: 400
+                  code: INVALID_JSON
+                  message: Тіло запиту не є коректним JSON
+    NotFound:
+      description: Посилання з таким кодом не існує
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              status: 404
+              code: NOT_FOUND
+              message: Посилання з кодом 'abc1234' не знайдено
+    AliasTaken:
+      description: Запропонований alias уже зайнятий
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              status: 409
+              code: ALIAS_TAKEN
+              message: Alias 'pg-docs' уже зайнятий
+    UnsupportedMediaType:
+      description: Тіло запиту передано не як application/json
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              status: 415
+              code: UNSUPPORTED_MEDIA_TYPE
+              message: Очікується Content-Type application/json
