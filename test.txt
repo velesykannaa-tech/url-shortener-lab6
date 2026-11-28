@@ -1,0 +1,217 @@
+Команди curl, згенеровані Swagger UI (http://localhost:8080/api-docs) під час тестування.
+Для кожної операції: успішний сценарій і всі помилкові коди стану зі специфікації.
+Коди 302 (перехід) і 415 (інший Content-Type) у самому Swagger UI отримати не можна:
+браузер сам іде за перенаправленням, а Swagger завжди надсилає application/json.
+Тому ці команди виконано в терміналі (див. звіт).
+
+=====================================================================
+GET /health — 200 OK
+=====================================================================
+curl -X 'GET' \
+  'http://localhost:8080/health' \
+  -H 'accept: application/json'
+
+=====================================================================
+GET /health — 503 Service Unavailable  (перед запитом: docker compose stop db)
+=====================================================================
+curl -X 'GET' \
+  'http://localhost:8080/health' \
+  -H 'accept: application/json'
+
+=====================================================================
+POST /api/links — 201 Created (код генерує сервер)
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://expressjs.com/en/guide/routing.html"
+}'
+
+=====================================================================
+POST /api/links — 200 OK (та сама адреса без alias — повернуто наявне посилання)
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://EXPRESSJS.com/en/guide/routing.html"
+}'
+
+=====================================================================
+POST /api/links — 201 Created (власний alias)
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://www.postgresql.org/docs/current/",
+  "alias": "pg-docs"
+}'
+
+=====================================================================
+POST /api/links — 409 Conflict (alias зайнятий)
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://example.org/",
+  "alias": "pg-docs"
+}'
+
+=====================================================================
+POST /api/links — 400 Bad Request (VALIDATION_ERROR: схема, зарезервований alias, зайве поле)
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "javascript:alert(1)",
+  "alias": "api",
+  "clicks": 5
+}'
+
+=====================================================================
+POST /api/links — 400 Bad Request (VALIDATION_ERROR: не адреса)
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "просто текст"
+}'
+
+=====================================================================
+POST /api/links — 400 Bad Request (INVALID_JSON)
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://example.org/",
+}'
+
+=====================================================================
+POST /api/links — 415 Unsupported Media Type  (виконано в терміналі)
+=====================================================================
+curl -i -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: text/plain' \
+  -d 'https://example.org/'
+
+=====================================================================
+GET /api/links — 200 OK
+=====================================================================
+curl -X 'GET' \
+  'http://localhost:8080/api/links?limit=20&offset=0' \
+  -H 'accept: application/json'
+
+=====================================================================
+GET /api/links — 400 Bad Request (limit поза межами)
+=====================================================================
+curl -X 'GET' \
+  'http://localhost:8080/api/links?limit=500&offset=0' \
+  -H 'accept: application/json'
+
+=====================================================================
+GET /api/links/{code} — 200 OK
+=====================================================================
+curl -X 'GET' \
+  'http://localhost:8080/api/links/pg-docs' \
+  -H 'accept: application/json'
+
+=====================================================================
+GET /api/links/{code} — 404 Not Found
+=====================================================================
+curl -X 'GET' \
+  'http://localhost:8080/api/links/nope123' \
+  -H 'accept: application/json'
+
+=====================================================================
+PATCH /api/links/{code} — 200 OK
+=====================================================================
+curl -X 'PATCH' \
+  'http://localhost:8080/api/links/pg-docs' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://www.postgresql.org/docs/17/"
+}'
+
+=====================================================================
+PATCH /api/links/{code} — 400 Bad Request (заборонене поле code і схема ftp)
+=====================================================================
+curl -X 'PATCH' \
+  'http://localhost:8080/api/links/pg-docs' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "ftp://files.example.org/",
+  "code": "new-code"
+}'
+
+=====================================================================
+PATCH /api/links/{code} — 404 Not Found
+=====================================================================
+curl -X 'PATCH' \
+  'http://localhost:8080/api/links/nope123' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://example.org/"
+}'
+
+=====================================================================
+PATCH /api/links/{code} — 415 Unsupported Media Type  (виконано в терміналі)
+=====================================================================
+curl -i -X 'PATCH' \
+  'http://localhost:8080/api/links/pg-docs' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'url=https://example.org/'
+
+=====================================================================
+GET /{code} — 302 Found  (виконано в терміналі; -i показує заголовок Location)
+=====================================================================
+curl -i -X 'GET' \
+  'http://localhost:8080/pg-docs' \
+  -H 'accept: */*'
+
+=====================================================================
+GET /{code} — 404 Not Found
+=====================================================================
+curl -X 'GET' \
+  'http://localhost:8080/nope123' \
+  -H 'accept: */*'
+
+=====================================================================
+DELETE /api/links/{code} — 204 No Content
+=====================================================================
+curl -X 'POST' \
+  'http://localhost:8080/api/links' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "url": "https://example.org/temporary",
+  "alias": "tmp-link"
+}'
+
+curl -X 'DELETE' \
+  'http://localhost:8080/api/links/tmp-link' \
+  -H 'accept: */*'
+
+=====================================================================
+DELETE /api/links/{code} — 404 Not Found (повторне видалення)
+=====================================================================
+curl -X 'DELETE' \
+  'http://localhost:8080/api/links/tmp-link' \
+  -H 'accept: */*'
