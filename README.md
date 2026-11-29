@@ -8,7 +8,7 @@ API спроєктоване за підходом **design-first** і опис�
 Потрібні Git і Docker (Docker Desktop або Docker Engine з Compose v2).
 
 ```bash
-git clone <адреса-репозиторію> url-shortener
+git clone https://github.com/velesykannaa-tech/url-shortener-lab6.git url-shortener
 cd url-shortener
 cp .env.sample .env        # Windows PowerShell: Copy-Item .env.sample .env
 # відкрийте .env і задайте власний POSTGRES_PASSWORD
